@@ -1,0 +1,17 @@
+name: 'AI Pine Script Auditor'
+description: 'AI Action to audit TradingView Pine Script for repainting exploits, logic bugs, and migrate v4/v5 to v6.'
+author: 'AKzar1el'
+branding:
+  icon: 'bar-chart'
+  color: 'purple'
+inputs:
+  github-token:
+    description: 'The GitHub authentication token (defaults to secrets.GITHUB_TOKEN)'
+    required: true
+    default: '${{ github.token }}'
+  gemini-api-key:
+    description: 'Your Gemini API Key for code auditing'
+    required: true
+runs:
+  using: 'node20'
+  main: 'dist/index.js'
