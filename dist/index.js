@@ -31694,48 +31694,75 @@ var __webpack_exports__ = {};
 
 
 
-async function auditPineScript(filename, content, apiKey, model, customPrompt) {
-  let prompt = `You are a TradingView Pine Script expert and security auditor.
-Analyze the following Pine Script code for:
-1. **Pine Script v6 Migration**: Check if the script is running an older version (like // @version=4 or // @version=5). If so, provide the fully migrated code conforming to the latest Pine Script v6 standards (e.g., using correct input functions, namespace conventions, and request.security behavior).
-2. **Repainting & Lookahead Bias**: Inspect the code for potential "repainting" issues where indicators look into future data (specifically check if request.security uses barmerge.lookahead_on incorrectly). If found, flag it as a CRITICAL issue since it compromises backtest results.
-3. **Strategy & Alert Logic**: Audit the logic for entry/exit signals, leverage handling, and alert setups to find execution logic bugs.
+async function callLlm(prompt, provider, apiKey, model) {
+  let url = "";
+  let headers = { "Content-Type": "application/json" };
+  let body = {};
 
-Format your response in professional Markdown. Use clear headings for issues found:
-- **Severity Levels**: CRITICAL, HIGH, MEDIUM, LOW, INFO.
-- **Issue**: Short description.
-- **Recommendation**: How to resolve the issue.
+  const cleanProvider = provider.toLowerCase().trim();
 
-Provide the full upgraded v6 code block at the end if migration was needed.
+  if (cleanProvider === "gemini") {
+    const targetModel = model || "gemini-1.5-pro";
+    url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${apiKey}`;
+    body = {
+      contents: [{ parts: [{ text: prompt }] }]
+    };
+  } else if (cleanProvider === "anthropic") {
+    const targetModel = model || "claude-3-5-sonnet-latest";
+    url = "https://api.anthropic.com/v1/messages";
+    headers["x-api-key"] = apiKey;
+    headers["anthropic-version"] = "2023-06-01";
+    body = {
+      model: targetModel,
+      max_tokens: 4096,
+      messages: [{ role: "user", content: prompt }]
+    };
+  } else {
+    // OpenAI, DeepSeek, OpenRouter, Groq
+    let baseUrl = "https://api.openai.com/v1";
+    let targetModel = model;
 
-File to audit: ${filename}
+    if (cleanProvider === "deepseek") {
+      baseUrl = "https://api.deepseek.com/v1";
+      targetModel = model || "deepseek-chat";
+    } else if (cleanProvider === "openrouter") {
+      baseUrl = "https://openrouter.ai/api/v1";
+      targetModel = model || "meta-llama/llama-3.1-70b-instruct";
+    } else if (cleanProvider === "groq") {
+      baseUrl = "https://api.groq.com/openai/v1";
+      targetModel = model || "llama3-70b-8192";
+    } else {
+      // Default OpenAI
+      targetModel = model || "gpt-4o";
+    }
 
-Code:
-\`\`\`pinescript
-${content}
-\`\`\`
-`;
-
-  if (customPrompt) {
-    prompt += `\n\nAdditional Custom Guidelines:\n${customPrompt}`;
+    url = `${baseUrl}/chat/completions`;
+    headers["Authorization"] = `Bearer ${apiKey}`;
+    body = {
+      model: targetModel,
+      messages: [{ role: "user", content: prompt }]
+    };
   }
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-  
   const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }]
-    })
+    method: "POST",
+    headers,
+    body: JSON.stringify(body)
   });
 
   if (!response.ok) {
-    throw new Error(`Gemini API returned ${response.status}: ${await response.text()}`);
+    throw new Error(`${provider} API returned ${response.status}: ${await response.text()}`);
   }
 
-  const result = await response.json();
-  return result.candidates?.[0]?.content?.parts?.[0]?.text || "No Pine Script feedback generated.";
+  const data = await response.json();
+
+  if (cleanProvider === "gemini") {
+    return data.candidates?.[0]?.content?.parts?.[0]?.text || "No response content.";
+  } else if (cleanProvider === "anthropic") {
+    return data.content?.[0]?.text || "No response content.";
+  } else {
+    return data.choices?.[0]?.message?.content || "No response content.";
+  }
 }
 
 function shouldExclude(filename, patternsStr) {
@@ -31756,9 +31783,18 @@ function shouldExclude(filename, patternsStr) {
 async function run() {
   try {
     const githubToken = _actions_core__WEBPACK_IMPORTED_MODULE_0__.getInput('github-token');
-    const geminiApiKey = _actions_core__WEBPACK_IMPORTED_MODULE_0__.getInput('gemini-api-key');
+    const apiProvider = _actions_core__WEBPACK_IMPORTED_MODULE_0__.getInput('api-provider') || 'gemini';
+    
+    // Support backwards compatibility for gemini-api-key
+    const apiKey = _actions_core__WEBPACK_IMPORTED_MODULE_0__.getInput('api-key') || _actions_core__WEBPACK_IMPORTED_MODULE_0__.getInput('gemini-api-key');
+    if (!apiKey) {
+      throw new Error("Missing API Key input.");
+    }
+
     const excludePaths = _actions_core__WEBPACK_IMPORTED_MODULE_0__.getInput('exclude-paths');
-    const geminiModel = _actions_core__WEBPACK_IMPORTED_MODULE_0__.getInput('gemini-model') || 'gemini-1.5-pro';
+    
+    // Support backwards compatibility for gemini-model
+    const model = _actions_core__WEBPACK_IMPORTED_MODULE_0__.getInput('model') || _actions_core__WEBPACK_IMPORTED_MODULE_0__.getInput('gemini-model');
     const customPrompt = _actions_core__WEBPACK_IMPORTED_MODULE_0__.getInput('custom-prompt');
 
     const octokit = _actions_github__WEBPACK_IMPORTED_MODULE_1__.getOctokit(githubToken);
@@ -31795,7 +31831,7 @@ async function run() {
         continue;
       }
 
-      _actions_core__WEBPACK_IMPORTED_MODULE_0__.info(`Auditing Pine Script: ${file.filename} using model ${geminiModel}...`);
+      _actions_core__WEBPACK_IMPORTED_MODULE_0__.info(`Auditing Pine Script: ${file.filename} using ${apiProvider}...`);
 
       // Fetch file content
       const { data: fileContentData } = await octokit.rest.repos.getContent({
@@ -31807,14 +31843,39 @@ async function run() {
 
       const content = Buffer.from(fileContentData.content, 'base64').toString('utf-8');
 
+      let prompt = `You are a TradingView Pine Script expert and security auditor.
+Analyze the following Pine Script code for:
+1. **Pine Script v6 Migration**: Check if the script is running an older version (like // @version=4 or // @version=5). If so, provide the fully migrated code conforming to the latest Pine Script v6 standards (e.g., using correct input functions, namespace conventions, and request.security behavior).
+2. **Repainting & Lookahead Bias**: Inspect the code for potential "repainting" issues where indicators look into future data (specifically check if request.security uses barmerge.lookahead_on incorrectly). If found, flag it as a CRITICAL issue since it compromises backtest results.
+3. **Strategy & Alert Logic**: Audit the logic for entry/exit signals, leverage handling, and alert setups to find execution logic bugs.
+
+Format your response in professional Markdown. Use clear headings for issues found:
+- **Severity Levels**: CRITICAL, HIGH, MEDIUM, LOW, INFO.
+- **Issue**: Short description.
+- **Recommendation**: How to resolve the issue.
+
+Provide the full upgraded v6 code block at the end if migration was needed.
+
+File to audit: ${file.filename}
+
+Code:
+\`\`\`pinescript
+${content}
+\`\`\`
+`;
+
+      if (customPrompt) {
+        prompt += `\n\nAdditional Custom Guidelines:\n${customPrompt}`;
+      }
+
       try {
-        const auditReport = await auditPineScript(file.filename, content, geminiApiKey, geminiModel, customPrompt);
+        const auditReport = await callLlm(prompt, apiProvider, apiKey, model);
 
         const commentBody = `### 📊 AI Pine Script Auditor Report for \`${file.filename}\`
         
 ${auditReport}
 
-*Audited automatically by [AI Pine Script Auditor](https://github.com/${owner}/${repo}) using Gemini AI (${geminiModel}).*
+*Audited automatically by [AI Pine Script Auditor](https://github.com/${owner}/${repo}) using ${apiProvider} AI.*
 `;
 
         // Post comment to PR
