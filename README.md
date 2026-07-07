@@ -1,6 +1,23 @@
 # AI Pine Script Auditor GitHub Action 📊
 
+[![Marketplace](https://img.shields.io/badge/GitHub-Marketplace-purple?logo=github)](https://github.com/marketplace/actions/ai-pine-script-auditor)
+[![Release](https://img.shields.io/github/v/release/AKzar1el/ai-pinescript-auditor)](https://github.com/AKzar1el/ai-pinescript-auditor/releases)
+[![License](https://img.shields.io/github/license/AKzar1el/ai-pinescript-auditor)](https://github.com/AKzar1el/ai-pinescript-auditor/blob/main/LICENSE)
+[![Stars](https://img.shields.io/github/stars/AKzar1el/ai-pinescript-auditor?style=social)](https://github.com/AKzar1el/ai-pinescript-auditor/stargazers)
+
 Automatically audits **TradingView Pine Script indicators and strategies** for security exploits, repainting biases, logic bugs, and handles automated migrations to the latest **Pine Script v6** syntax using Gemini AI on every Pull Request.
+
+## 📸 PR Audit Preview
+
+Here is an example of the structured security report posted directly as a comment on your Pull Request:
+
+> ### 📊 AI Pine Script Auditor Report for `strategies/SuperTrend.pine`
+> 
+> | Severity | Issue | Recommendation |
+> | :--- | :--- | :--- |
+> | 🔴 **CRITICAL** | **Repainting Bug** inside `request.security()` | Found `lookahead = barmerge.lookahead_on`. This causes the backtester to cheat by using future prices, leading to unrealistic profits. Remove the lookahead flag or replace it with `barmerge.lookahead_off`. |
+> | 🟡 **MEDIUM** | Deprecated v4 syntax detected (`study(...)`) | Replace `study()` with the modern `indicator()` or `strategy()` declaration wrapper conforming to Pine Script v6. |
+> | 🟢 **INFO** | Style: Legacy `input` function | Upgrade `input(true, "Show EMAs")` to `input.bool(true, "Show EMAs")` to follow namespace formatting. |
 
 ## How It Works
 Whenever a Pull Request is opened or synchronized containing `.pine` or `.pinescript` files, this Action:
@@ -47,3 +64,7 @@ jobs:
 
 ## Contributing
 Feedback and Pull Requests are welcome to help improve trading safety!
+
+---
+
+*If you find this project helpful, please consider leaving a ⭐ to support open-source Pine Script tooling!*
