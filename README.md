@@ -1,43 +1,15 @@
-# AI Pine Script Auditor GitHub Action 📊
+# AI Pine Script Auditor
 
-[![Marketplace](https://img.shields.io/badge/GitHub-Marketplace-purple?logo=github)](https://github.com/marketplace/actions/ai-pine-script-auditor)
+[![CI](https://github.com/AKzar1el/ai-pinescript-auditor/actions/workflows/test.yml/badge.svg)](https://github.com/AKzar1el/ai-pinescript-auditor/actions/workflows/test.yml)
 [![Release](https://img.shields.io/github/v/release/AKzar1el/ai-pinescript-auditor)](https://github.com/AKzar1el/ai-pinescript-auditor/releases)
-[![License](https://img.shields.io/github/license/AKzar1el/ai-pinescript-auditor)](https://github.com/AKzar1el/ai-pinescript-auditor/blob/main/LICENSE)
-[![Stars](https://img.shields.io/github/stars/AKzar1el/ai-pinescript-auditor?style=social)](https://github.com/AKzar1el/ai-pinescript-auditor/stargazers)
+[![License](https://img.shields.io/github/license/AKzar1el/ai-pinescript-auditor)](LICENSE)
+[![Marketplace](https://img.shields.io/badge/GitHub-Marketplace-purple?logo=github)](https://github.com/marketplace/actions/ai-pine-script-auditor)
 
-Automatically audits **TradingView Pine Script indicators and strategies** for security exploits, repainting biases, logic bugs, and handles automated migrations to the latest **Pine Script v6** syntax using Gemini AI on every Pull Request.
+A GitHub Action that reviews changed TradingView Pine Script files in pull requests and posts an AI-generated audit report. It looks for potential repainting, lookahead bias, strategy and alert logic errors, and suggests migrations from Pine Script v4/v5 to v6.
 
-## 📸 PR Audit Preview
+## Usage
 
-Here is an example of the structured security report posted directly as a comment on your Pull Request:
-
-> ### 📊 AI Pine Script Auditor Report for `strategies/SuperTrend.pine`
-> 
-> | Severity | Issue | Recommendation |
-> | :--- | :--- | :--- |
-> | 🔴 **CRITICAL** | **Repainting Bug** inside `request.security()` | Found `lookahead = barmerge.lookahead_on`. This causes the backtester to cheat by using future prices, leading to unrealistic profits. Remove the lookahead flag or replace it with `barmerge.lookahead_off`. |
-> | 🟡 **MEDIUM** | Deprecated v4 syntax detected (`study(...)`) | Replace `study()` with the modern `indicator()` or `strategy()` declaration wrapper conforming to Pine Script v6. |
-> | 🟢 **INFO** | Style: Legacy `input` function | Upgrade `input(true, "Show EMAs")` to `input.bool(true, "Show EMAs")` to follow namespace formatting. |
-
-## How It Works
-Whenever a Pull Request is opened or synchronized containing `.pine` or `.pinescript` files, this Action:
-1.  Scans the Pine Script code files.
-2.  Audits the code for repainting exploits, backtest cheats, or execution bugs.
-3.  Upgrades old Pine Script code (v4/v5) to the latest **v6 standards** automatically.
-4.  Comments the detailed report and upgraded code blocks directly on the Pull Request.
-
-## Key Audits Performed
-*   **Version v6 Migration**: Detects outdated syntax and upgrades to the v6 standard.
-*   **Repainting / Lookahead Verification**: Scans for `lookahead = barmerge.lookahead_on` inside `request.security` which causes indicators to display future data (cheating on historical backtests but failing in live execution).
-*   **Trading Strategy Logic**: Checks for entry/exit loops, order sizing anomalies, and webhook/alert configurations.
-
-## Setup Instructions
-
-### 1. Save Gemini API Key to Secrets
-Obtain a Gemini API key and add it to your GitHub repository secrets as `GEMINI_API_KEY`.
-
-### 2. Configure Action Workflow
-Create a workflow file in your repository at `.github/workflows/pine-audit.yml`:
+Save an API key for your chosen provider in the repository's Actions secrets, then add `.github/workflows/pine-audit.yml`:
 
 ```yaml
 name: Pine Script Audit
@@ -47,24 +19,50 @@ on:
 
 jobs:
   audit:
+    # Fork pull requests generally do not have access to repository secrets.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: write
-      issues: write
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Run AI Pine Script Audit
-        uses: AKzar1el/ai-pinescript-auditor@main
+      - name: Audit Pine Script
+        uses: AKzar1el/ai-pinescript-auditor@v1.0.3
         with:
-          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
+          api-provider: gemini
+          api-key: ${{ secrets.GEMINI_API_KEY }}
+          model: ${{ vars.PINE_AUDIT_MODEL }}
 ```
 
-## Contributing
-Feedback and Pull Requests are welcome to help improve trading safety!
+Set `PINE_AUDIT_MODEL` to an available model ID for your provider. Model availability and quotas change independently of this action. The action fetches the PR's source through the GitHub API, so checkout is not required. Use a runner supporting Node.js 24.
 
----
+## Inputs
 
-*If you find this project helpful, please consider leaving a ⭐ to support open-source Pine Script tooling!*
+| Input | Description |
+| --- | --- |
+| `github-token` | GitHub token; defaults to `github.token`. |
+| `api-provider` | `gemini` (default), `openai`, `anthropic`, `deepseek`, `groq`, or `openrouter`. |
+| `api-key` | API key for the selected provider. |
+| `model` | Model ID supported by that provider; set explicitly for reproducibility. |
+| `exclude-paths` | Comma-separated exclusion patterns. |
+| `custom-prompt` | Optional additional review guidelines. |
+
+The legacy `gemini-api-key` and `gemini-model` inputs remain supported.
+
+## Review output
+
+The action comments on changed `.pine` and `.pinescript` files, skipping deleted and excluded files. For example, a review may flag `request.security()` with an unsafe lookahead configuration, suggest updating deprecated `study()` syntax, or identify ordering and alert logic that needs human review. Reports are suggestions, not a proof of correctness or trading performance. The action does not execute Pine Script or automatically change source files.
+
+**Privacy:** changed source files and custom review instructions are sent to the selected external model provider. Use only with code you are authorized to share. Do not expose repository secrets to untrusted pull requests or use `pull_request_target` to run untrusted code. Review model-generated comments and migration suggestions before applying them.
+
+## Development
+
+```sh
+corepack pnpm install --frozen-lockfile --ignore-scripts
+corepack pnpm run build
+corepack pnpm test
+```
+
+The checked-in `dist/` folder contains the bundled Action; dependencies are installed from the lockfile for development. Tests use local fixture endpoints and do not require a GitHub token or a live model API key.
+
+MIT licensed. See [LICENSE](LICENSE).
