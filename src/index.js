@@ -1,5 +1,5 @@
-import core from '@actions/core';
-import github from '@actions/github';
+import * as core from '@actions/core';
+import * as github from '@actions/github';
 
 async function callLlm(prompt, provider, apiKey, model) {
   let url = "";
@@ -10,7 +10,8 @@ async function callLlm(prompt, provider, apiKey, model) {
 
   if (cleanProvider === "gemini") {
     const targetModel = model || "gemini-1.5-pro";
-    url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${apiKey}`;
+    url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent`;
+    headers["x-goog-api-key"] = apiKey;
     body = {
       contents: [{ parts: [{ text: prompt }] }]
     };
@@ -58,7 +59,7 @@ async function callLlm(prompt, provider, apiKey, model) {
   });
 
   if (!response.ok) {
-    throw new Error(`${provider} API returned ${response.status}: ${await response.text()}`);
+    throw new Error(`${provider} API returned HTTP ${response.status}`);
   }
 
   const data = await response.json();
@@ -90,7 +91,10 @@ function shouldExclude(filename, patternsStr) {
 async function run() {
   try {
     const githubToken = core.getInput('github-token');
-    const apiProvider = core.getInput('api-provider') || 'gemini';
+    const apiProvider = (core.getInput('api-provider') || 'gemini').toLowerCase().trim();
+    if (!['gemini', 'openai', 'anthropic', 'deepseek', 'groq', 'openrouter'].includes(apiProvider)) {
+      throw new Error('Unsupported API provider.');
+    }
     
     // Support backwards compatibility for gemini-api-key
     const apiKey = core.getInput('api-key') || core.getInput('gemini-api-key');
@@ -117,10 +121,11 @@ async function run() {
     const repo = context.repo.repo;
 
     core.info(`Fetching files changed in PR #${prNumber}...`);
-    const { data: files } = await octokit.rest.pulls.listFiles({
+    const files = await octokit.paginate(octokit.rest.pulls.listFiles, {
       owner,
       repo,
-      pull_number: prNumber
+      pull_number: prNumber,
+      per_page: 100
     });
 
     const isPineScript = (filename) => {
@@ -144,7 +149,7 @@ async function run() {
       const { data: fileContentData } = await octokit.rest.repos.getContent({
         owner,
         repo,
-        path: file.path,
+        path: file.filename,
         ref: context.payload.pull_request.head.sha
       });
 
@@ -182,7 +187,7 @@ ${content}
         
 ${auditReport}
 
-*Audited automatically by [AI Pine Script Auditor](https://github.com/${owner}/${repo}) using ${apiProvider} AI.*
+*Audited automatically by [AI Pine Script Auditor](https://github.com/AKzar1el/ai-pinescript-auditor) using ${apiProvider} AI.*
 `;
 
         // Post comment to PR
@@ -195,7 +200,7 @@ ${auditReport}
 
         core.info(`Audit report posted for ${file.filename}`);
       } catch (err) {
-        core.error(`Failed to audit ${file.filename}: ${err.message}`);
+        core.setFailed(`Failed to audit ${file.filename}: ${err.message}`);
       }
     }
 
